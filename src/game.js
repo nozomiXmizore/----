@@ -77,10 +77,11 @@ let descentPhase = 0;
 let descentTimer = 0;
 let chatBubble = '';
 let chatTimer = 0;
-let timeLimit = 600; // 10秒
+let timeLimit = 600;
 let timerActive = false;
 let descentOffset = 0;
 let dustOpacity = 0;
+let worldY = 0; // 世界坐标，用于连续移动
 
 // 5个控制按钮定义
 const controls = [
@@ -96,20 +97,22 @@ const clouds = [];
 for (let i = 0; i < 8; i++) {
     clouds.push({
         x: Math.random() * 320,
-        y: Math.random() * 80 + 30,
-        size: Math.random() * 30 + 15,
-        speed: Math.random() * 0.5 + 0.2
+        y: Math.random() * 200,
+        size: Math.random() * 40 + 20,
+        speed: Math.random() * 2 + 1,
+        worldY: Math.random() * 400
     });
 }
 
 // 飞鸟
 const birds = [];
-for (let i = 0; i < 4; i++) {
+for (let i = 0; i < 5; i++) {
     birds.push({
         x: Math.random() * 320,
-        y: Math.random() * 60 + 20,
-        speed: Math.random() * 1.5 + 0.5,
-        wing: 0
+        y: Math.random() * 150,
+        speed: Math.random() * 2 + 1,
+        wing: 0,
+        worldY: Math.random() * 300
     });
 }
 
@@ -132,6 +135,7 @@ function handleClick(e) {
         timerActive = true;
         timeLimit = 600;
         isScreenBright = false;
+        worldY = 0;
         chatBubble = '请按顺序点击拉杆和按钮';
         chatTimer = 180;
         for (const ctrl of controls) {
@@ -160,12 +164,10 @@ function checkControlClick(x, y) {
         const dy = y - ctrl.y;
         const dist = Math.sqrt(dx * dx + dy * dy);
 
-        // 必须按顺序点击
         if (i === activationSequence && dist < 25 && !ctrl.activated) {
             ctrl.activated = true;
             activationSequence++;
 
-            // 引擎激活后屏幕变亮
             if (i === 0) {
                 isScreenBright = true;
             }
@@ -179,6 +181,7 @@ function checkControlClick(x, y) {
                     descentPhase = 0;
                     descentTimer = 0;
                     descentOffset = 0;
+                    worldY = 0;
                 }, 1500);
             }
             break;
@@ -186,11 +189,9 @@ function checkControlClick(x, y) {
     }
 }
 
-// 绘制驾驶舱
 function drawCockpit() {
     const ctx = getContext();
 
-    // 背景（窗外天空）- 根据是否通电决定明暗
     if (isScreenBright) {
         const gradient = ctx.createLinearGradient(0, 0, 0, 140);
         gradient.addColorStop(0, '#4a90d9');
@@ -201,16 +202,11 @@ function drawCockpit() {
     }
     ctx.fillRect(80, 40, 160, 120);
 
-    // 云朵
     drawClouds();
-
-    // 飞鸟
     drawBirds();
 
-    // 顶部状态栏
     drawRect(0, 0, 320, 35, COLORS.METAL);
 
-    // 左斜窗口
     ctx.fillStyle = COLORS.METAL;
     ctx.beginPath();
     ctx.moveTo(0, 35);
@@ -220,7 +216,6 @@ function drawCockpit() {
     ctx.closePath();
     ctx.fill();
 
-    // 右斜窗口
     ctx.beginPath();
     ctx.moveTo(240, 35);
     ctx.lineTo(320, 35);
@@ -229,32 +224,24 @@ function drawCockpit() {
     ctx.closePath();
     ctx.fill();
 
-    // 中央主窗口
     drawRect(80, 35, 160, 120, '#0a1628');
 
-    // 金属支架 - 左
     drawRect(75, 35, 10, 125, COLORS.METAL_LIGHT);
     drawRect(77, 100, 15, 8, COLORS.METAL);
 
-    // 金属支架 - 右
     drawRect(235, 35, 10, 125, COLORS.METAL_LIGHT);
     drawRect(228, 100, 15, 8, COLORS.METAL);
 
-    // 底部控制区
     drawRect(0, 160, 320, 80, COLORS.METAL);
 
-    // 状态灯
     drawStatusLights();
 
-    // 计时器条
     if (timerActive) {
         drawTimerBar();
     }
 
-    // 控制组件
     drawControls();
 
-    // 聊天气泡
     if (chatTimer > 0) {
         drawChatBubble();
         chatTimer--;
@@ -262,31 +249,40 @@ function drawCockpit() {
 }
 
 function drawClouds() {
+    const ctx = getContext();
     for (const cloud of clouds) {
+        // 世界坐标转换到屏幕
+        const screenY = 140 - (cloud.worldY - worldY) * 0.3;
+        if (screenY < -50 || screenY > 160) continue;
+
         const cx = cloud.x;
-        const cy = cloud.y;
         const size = cloud.size;
-
         ctx.fillStyle = isScreenBright ? '#ffffff' : '#4a5568';
-        ctx.fillRect(cx - size/2, cy, size, size/2);
-        ctx.fillRect(cx - size/3, cy - size/4, size*0.6, size/3);
-        ctx.fillRect(cx - size/4, cy + size/4, size*0.5, size/4);
 
-        cloud.x += cloud.speed;
-        if (cloud.x > 350) cloud.x = -50;
+        // 像素云朵
+        ctx.fillRect(cx - size/2, screenY, size, size/2);
+        ctx.fillRect(cx - size/3, screenY - size/4, size*0.6, size/3);
+        ctx.fillRect(cx - size/4, screenY + size/4, size*0.5, size/4);
+        ctx.fillRect(cx + size/4, screenY - size/6, size*0.3, size/4);
+
+        // 更新世界坐标
+        cloud.worldY += cloud.speed;
     }
 }
 
 function drawBirds() {
+    const ctx = getContext();
     for (const bird of birds) {
+        const screenY = 120 - (bird.worldY - worldY) * 0.4;
+        if (screenY < -20 || screenY > 140) continue;
+
         ctx.fillStyle = isScreenBright ? '#2d3436' : '#4a5568';
-        ctx.fillRect(bird.x, bird.y, 5, 2);
+        ctx.fillRect(bird.x, screenY, 6, 3);
         if (bird.wing > 5) {
-            ctx.fillRect(bird.x + 1, bird.y - 2, 3, 2);
+            ctx.fillRect(bird.x + 1, screenY - 2, 4, 2);
         }
 
-        bird.x += bird.speed;
-        if (bird.x > 330) bird.x = -10;
+        bird.worldY += bird.speed;
         bird.wing = (bird.wing + 1) % 10;
     }
 }
@@ -331,50 +327,40 @@ function drawControls() {
         const isNext = i === activationSequence;
 
         if (ctrl.type === 'lever') {
-            // 电闸拉杆 - 两个柄
             const baseX = ctrl.x - 15;
             const baseY = ctrl.y;
 
-            // 拉杆底座
             ctx.fillStyle = '#2d2d2d';
             ctx.fillRect(baseX, baseY, 30, 8);
 
-            // 拉杆支柱
             ctx.fillStyle = COLORS.METAL_LIGHT;
             ctx.fillRect(ctrl.x - 2, ctrl.y - 40, 4, 45);
 
-            // 两个手柄
             const handleY = ctrl.activated ? ctrl.y - 10 : ctrl.y - 35;
             ctx.fillStyle = ctrl.activated ? COLORS.RED : '#888888';
-            ctx.fillRect(ctrl.x - 12, handleY, 8, 20); // 左柄
-            ctx.fillRect(ctrl.x + 4, handleY, 8, 20);  // 右柄
+            ctx.fillRect(ctrl.x - 12, handleY, 8, 20);
+            ctx.fillRect(ctrl.x + 4, handleY, 8, 20);
 
         } else {
-            // 按钮
             const btnX = ctrl.x - 12;
             const btnY = ctrl.y - 12;
 
-            // 有罩子的按钮
             if (ctrl.cover && !ctrl.activated) {
-                // 保护罩
                 ctx.fillStyle = '#555555';
                 ctx.fillRect(btnX - 4, btnY - 4, 32, 28);
                 ctx.fillStyle = '#333333';
                 ctx.fillRect(btnX - 2, btnY - 2, 28, 24);
             }
 
-            // 按钮本身
             ctx.fillStyle = ctrl.activated ? COLORS.RED : (ctrl.isRed ? '#cc0000' : COLORS.GREEN);
             ctx.fillRect(btnX + 2, btnY + 2, 20, 20);
 
-            // 按钮高亮
             if (!ctrl.activated) {
                 ctx.fillStyle = 'rgba(255,255,255,0.2)';
                 ctx.fillRect(btnX + 2, btnY + 2, 20, 5);
             }
         }
 
-        // 下一个待点击的按钮闪烁提示
         if (isNext && !ctrl.activated) {
             const blink = Math.sin(Date.now() * 0.01) > 0;
             if (blink) {
@@ -384,13 +370,11 @@ function drawControls() {
             }
         }
 
-        // 悬停效果
         if (isHover && !ctrl.activated) {
             ctx.fillStyle = 'rgba(255,255,0,0.3)';
             ctx.fillRect(ctrl.x - 15, ctrl.y - 15, 30, 30);
         }
 
-        // 文字标签
         ctx.fillStyle = '#ffffff';
         ctx.font = '8px monospace';
         ctx.fillText(ctrl.label, ctrl.x - 10, ctrl.y + 25);
@@ -399,14 +383,12 @@ function drawControls() {
 
 function drawChatBubble() {
     const ctx = getContext();
-    // 气泡背景
     ctx.fillStyle = 'rgba(255,255,255,0.9)';
     ctx.fillRect(80, 50, 160, 35);
     ctx.strokeStyle = '#333';
     ctx.lineWidth = 2;
     ctx.strokeRect(80, 50, 160, 35);
 
-    // 气泡内容
     ctx.fillStyle = '#000000';
     ctx.font = '12px monospace';
     ctx.fillText(chatBubble, 95, 70);
@@ -415,181 +397,252 @@ function drawChatBubble() {
 function drawDescentScene() {
     const ctx = getContext();
 
-    // 天空
-    const gradient = ctx.createLinearGradient(0, 0, 0, 240);
-    gradient.addColorStop(0, '#4a90d9');
-    gradient.addColorStop(1, '#87ceeb');
-    ctx.fillStyle = gradient;
+    // 天空渐变 - 根据下降阶段变化
+    const skyGradient = ctx.createLinearGradient(0, 0, 0, 240);
+    if (descentPhase === 0) {
+        skyGradient.addColorStop(0, '#2c5aa0');
+        skyGradient.addColorStop(1, '#5a8fd9');
+    } else if (descentPhase === 1) {
+        skyGradient.addColorStop(0, '#4a4a5a');
+        skyGradient.addColorStop(1, '#7a7a8a');
+    } else {
+        skyGradient.addColorStop(0, '#5d6d7e');
+        skyGradient.addColorStop(1, '#8e9eae');
+    }
+    ctx.fillStyle = skyGradient;
     ctx.fillRect(0, 0, 320, 240);
 
-    // 风线
-    for (let i = 0; i < 15; i++) {
-        const y = (descentOffset * 4 + i * 25) % 240;
-        ctx.strokeStyle = 'rgba(255,255,255,0.4)';
-        ctx.lineWidth = 1;
+    // 风线 - 世界坐标连续运动
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    for (let i = 0; i < 25; i++) {
+        const lineWorldY = worldY * 8 + i * 35;
+        const screenY = (lineWorldY % 280) - 20;
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(30 + i * 20, y);
-        ctx.lineTo(35 + i * 20, y - 25);
+        ctx.moveTo(5 + i * 13, screenY);
+        ctx.lineTo(15 + i * 13, screenY - 35);
         ctx.stroke();
     }
 
-    // 场景阶段
-    if (descentPhase === 0) {
-        drawPlane();
-    } else if (descentPhase === 1) {
-        drawHelicopter();
-        drawDamagedBuilding();
-    } else if (descentPhase >= 2) {
-        drawStreet();
-    }
+    // 场景元素 - 基于世界坐标连续向上移动
+    drawPlane();
+    drawHelicopter();
+    drawBuildings();
+    drawStreet();
 
-    descentOffset += 3;
+    descentOffset += 2;
+    worldY += 3;
     descentTimer++;
 
-    if (descentTimer > 250 && descentPhase < 3) {
+    if (descentTimer > 300 && descentPhase < 3) {
         descentPhase++;
         descentTimer = 0;
     }
 
-    // 进入沙尘阶段
-    if (descentPhase >= 3 && descentTimer > 150) {
+    if (descentPhase >= 3 && descentTimer > 200) {
         currentState = GameState.DUST;
         dustOpacity = 0;
-    }
-
-    drawClouds();
-    drawBirds();
-}
-
-function drawDust() {
-    const ctx = getContext();
-
-    // 天空
-    ctx.fillStyle = '#c2b280';
-    ctx.fillRect(0, 0, 320, 240);
-
-    // 沙尘效果增强
-    dustOpacity = Math.min(1, dustOpacity + 0.02);
-
-    // 扬尘粒子
-    for (let i = 0; i < 50; i++) {
-        const x = Math.random() * 320;
-        const y = Math.random() * 240;
-        const size = Math.random() * 4 + 2;
-        ctx.fillStyle = `rgba(194, 178, 128, ${dustOpacity * 0.8})`;
-        ctx.fillRect(x, y, size, size);
-    }
-
-    // 风线
-    for (let i = 0; i < 20; i++) {
-        const y = Math.random() * 240;
-        ctx.strokeStyle = `rgba(255, 255, 255, ${dustOpacity * 0.5})`;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(320, y + 50);
-        ctx.stroke();
-    }
-
-    descentTimer++;
-
-    // 沙尘消散，露出街道
-    if (descentTimer > 180) {
-        dustOpacity -= 0.03;
-        if (dustOpacity <= 0) {
-            currentState = GameState.BATTLE;
-            chatBubble = '开始歼灭';
-            chatTimer = 120;
-        }
-    }
-
-    // 逐渐露出街道
-    if (dustOpacity < 0.5 && dustOpacity > 0) {
-        drawStreet();
     }
 }
 
 function drawPlane() {
-    const x = (400 - descentOffset * 8) % 500 - 80;
-    // 运输机
-    ctx.fillStyle = '#606060';
-    ctx.fillRect(x, 70, 60, 15);
-    ctx.fillRect(x + 20, 65, 20, 8);
-    // 机翼
-    ctx.fillRect(x + 10, 85, 35, 5);
-    ctx.fillRect(x + 10, 55, 35, 5);
+    const ctx = getContext();
+    // 运输机从下方飞入，向上连续移动
+    const planeWorldY = 600 - worldY * 4;
+    const screenY = planeWorldY;
+    const x = 60 + Math.sin(worldY * 0.05) * 40;
+
+    if (screenY > -80 && screenY < 250) {
+        // 运输机机身
+        ctx.fillStyle = '#4a5568';
+        ctx.fillRect(x, screenY, 80, 22);
+        // 机头
+        ctx.fillStyle = '#3a4558';
+        ctx.fillRect(x + 70, screenY + 4, 18, 14);
+        // 上机翼
+        ctx.fillStyle = '#5a6578';
+        ctx.fillRect(x + 15, screenY - 10, 50, 8);
+        // 下机翼
+        ctx.fillRect(x + 15, screenY + 22, 50, 8);
+        // 尾翼
+        ctx.fillStyle = '#4a5568';
+        ctx.fillRect(x - 8, screenY + 3, 15, 16);
+        // 引擎
+        ctx.fillStyle = '#2d3748';
+        ctx.fillRect(x + 20, screenY + 26, 12, 8);
+        ctx.fillRect(x + 20, screenY - 12, 12, 8);
+    }
 }
 
 function drawHelicopter() {
-    const x = (descentOffset * 4) % 400 - 60;
-    ctx.fillStyle = '#505050';
-    ctx.fillRect(x, 50, 35, 15);
-    ctx.fillRect(x + 30, 48, 20, 5); // 螺旋桨
-    ctx.fillRect(x + 5, 65, 4, 12); // 尾翼
+    const ctx = getContext();
+    const heliWorldY = 800 - worldY * 3;
+    const screenY = heliWorldY;
+    const x = 180 + Math.sin(worldY * 0.08) * 50;
+
+    if (screenY > -60 && screenY < 250) {
+        // 机身
+        ctx.fillStyle = '#3d5c3d';
+        ctx.fillRect(x, screenY, 55, 22);
+        // 驾驶舱
+        ctx.fillStyle = '#2d4a2d';
+        ctx.fillRect(x + 45, screenY + 3, 20, 16);
+        // 螺旋桨
+        ctx.fillStyle = '#4a6a4a';
+        ctx.fillRect(x + 50, screenY - 8, 35, 7);
+        ctx.fillRect(x + 60, screenY - 12, 6, 25);
+        // 尾翼
+        ctx.fillStyle = '#2d4a2d';
+        ctx.fillRect(x - 15, screenY + 6, 20, 8);
+        // 起落架
+        ctx.fillStyle = '#1a2a1a';
+        ctx.fillRect(x + 10, screenY + 22, 8, 6);
+        ctx.fillRect(x + 35, screenY + 22, 8, 6);
+    }
 }
 
-function drawDamagedBuilding() {
-    const y = 130;
-    ctx.fillStyle = COLORS.BUILDING;
-    ctx.fillRect(180, y, 100, 110);
-    // 炸毁部分
-    ctx.fillStyle = COLORS.BUILDING_DAMAGED;
-    ctx.fillRect(200, y + 30, 50, 50);
-    // 火焰
-    for (let i = 0; i < 6; i++) {
-        const fx = 210 + i * 10;
-        const fy = y + 40 + Math.sin(descentTimer * 0.2 + i) * 8;
-        ctx.fillStyle = COLORS.FIRE;
-        ctx.fillRect(fx, fy, 4, 10);
+function drawBuildings() {
+    const ctx = getContext();
+    const buildingData = [
+        { x: 200, worldY: 400, w: 100, h: 120 },
+        { x: 40, worldY: 500, w: 80, h: 90 },
+        { x: 130, worldY: 450, w: 70, h: 100 },
+        { x: 260, worldY: 550, w: 60, h: 80 }
+    ];
+
+    for (const b of buildingData) {
+        const screenY = 180 - (b.worldY - worldY * 2) * 0.5;
+        if (screenY > -130 && screenY < 250) {
+            // 建筑
+            ctx.fillStyle = COLORS.BUILDING;
+            ctx.fillRect(b.x, screenY, b.w, b.h);
+            // 窗户
+            ctx.fillStyle = '#ffff00';
+            for (let wy = 0; wy < b.h - 20; wy += 15) {
+                for (let wx = 10; wx < b.w - 15; wx += 18) {
+                    if (Math.random() > 0.3) {
+                        ctx.fillRect(b.x + wx, screenY + wy, 8, 10);
+                    }
+                }
+            }
+            // 炸毁效果
+            if (b.worldY > 450) {
+                ctx.fillStyle = COLORS.BUILDING_DAMAGED;
+                ctx.fillRect(b.x + 20, screenY + 30, b.w * 0.4, b.h * 0.4);
+                // 火焰
+                for (let i = 0; i < 5; i++) {
+                    const fx = b.x + 25 + i * 10;
+                    const fy = screenY + 40 + Math.sin(descentTimer * 0.3 + i) * 8;
+                    ctx.fillStyle = COLORS.FIRE;
+                    ctx.fillRect(fx, fy, 5, 14);
+                }
+            }
+        }
     }
 }
 
 function drawStreet() {
     const ctx = getContext();
 
-    // 地面
-    ctx.fillStyle = '#4a4a4a';
-    ctx.fillRect(0, 180, 320, 60);
+    // 地面道路
+    const groundY = 200;
+    ctx.fillStyle = '#3a3a3a';
+    ctx.fillRect(0, groundY, 320, 40);
 
     // 街道中心线
     ctx.fillStyle = '#ffff00';
-    ctx.fillRect(155, 190, 10, 40);
+    for (let i = 0; i < 5; i++) {
+        const lineY = groundY + 10 + (worldY * 2 + i * 20) % 30;
+        ctx.fillRect(155, lineY, 10, 15);
+    }
 
-    // 左建筑
+    // 日式建筑
     ctx.fillStyle = COLORS.BUILDING;
-    ctx.fillRect(10, 120, 80, 60);
-    ctx.fillRect(15, 100, 30, 25);
+    ctx.fillRect(10, 130, 70, 70);
+    ctx.fillRect(20, 110, 25, 25);
 
-    // 右建筑
-    ctx.fillRect(230, 110, 80, 70);
-    ctx.fillRect(250, 90, 25, 25);
+    ctx.fillRect(230, 120, 80, 80);
+    ctx.fillRect(250, 95, 30, 30);
 
-    // 鸟居
-    const toriiX = 140;
-    const toriiY = 70;
+    // 鸟居 - 使用红色
+    const toriiScreenY = 60;
     ctx.fillStyle = COLORS.TORII;
-    ctx.fillRect(toriiX, toriiY, 5, 60);
-    ctx.fillRect(toriiX + 50, toriiY, 5, 60);
-    ctx.fillRect(toriiX - 8, toriiY - 8, 66, 8);
+    ctx.fillRect(140, toriiScreenY, 6, 70);
+    ctx.fillRect(190, toriiScreenY, 6, 70);
+    ctx.fillRect(132, toriiScreenY - 10, 70, 10);
+    ctx.fillRect(128, toriiScreenY - 15, 78, 6);
 
     // 靖国神社轮廓
-    ctx.fillStyle = '#8b4513';
-    ctx.fillRect(70, 50, 50, 25);
-    ctx.fillRect(85, 40, 20, 15);
+    ctx.fillStyle = '#6b4423';
+    ctx.fillRect(60, 35, 60, 30);
+    ctx.fillStyle = '#8b5a2b';
+    ctx.fillRect(75, 25, 30, 15);
 
-    // 火焰
-    for (let i = 0; i < 10; i++) {
-        const fx = 30 + i * 28;
-        const fy = 160 - Math.abs(Math.sin(descentTimer * 0.15 + i)) * 20;
+    // 火焰效果
+    for (let i = 0; i < 12; i++) {
+        const fx = 25 + i * 25;
+        const fy = 160 + Math.sin(worldY * 0.1 + i) * 10;
         ctx.fillStyle = COLORS.FIRE;
-        ctx.fillRect(fx, fy, 5, 12);
+        ctx.fillRect(fx, fy, 6, 15);
+        ctx.fillStyle = '#ffaa00';
+        ctx.fillRect(fx + 1, fy + 2, 4, 8);
     }
 
     // 炸坑
-    ctx.fillStyle = '#2d2d2d';
-    ctx.fillRect(80, 200, 20, 6);
-    ctx.fillRect(180, 205, 15, 5);
-    ctx.fillRect(260, 195, 18, 7);
+    ctx.fillStyle = '#1a1a1a';
+    ctx.fillRect(70, 205, 25, 8);
+    ctx.fillRect(180, 210, 18, 6);
+    ctx.fillRect(260, 200, 22, 7);
+}
+
+function drawDust() {
+    const ctx = getContext();
+
+    dustOpacity = Math.min(1, dustOpacity + 0.015);
+
+    // 沙尘天空
+    ctx.fillStyle = '#a89060';
+    ctx.fillRect(0, 0, 320, 240);
+
+    // 大量扬尘粒子
+    for (let i = 0; i < 80; i++) {
+        const x = (i * 37 + descentTimer * 3) % 340 - 10;
+        const y = (i * 29 + descentTimer * 2) % 250;
+        const size = (i % 4) + 3;
+        ctx.fillStyle = `rgba(180, 160, 120, ${dustOpacity * 0.9})`;
+        ctx.fillRect(x, y, size, size);
+    }
+
+    // 横向风沙线
+    for (let i = 0; i < 15; i++) {
+        const y = (i * 20 + descentTimer * 4) % 250;
+        ctx.strokeStyle = `rgba(200, 180, 140, ${dustOpacity * 0.6})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(320, y + 40);
+        ctx.stroke();
+    }
+
+    descentTimer++;
+
+    // 逐渐消散
+    if (descentTimer > 120) {
+        dustOpacity -= 0.025;
+        if (dustOpacity <= 0) {
+            currentState = GameState.BATTLE;
+            chatBubble = '开始歼灭';
+            chatTimer = 150;
+        }
+    }
+
+    // 在沙尘下逐渐显示街道
+    if (dustOpacity < 0.6) {
+        const fadeIn = 1 - dustOpacity / 0.6;
+        ctx.globalAlpha = fadeIn;
+        drawStreet();
+        ctx.globalAlpha = 1;
+    }
 }
 
 function drawTitle() {
@@ -597,22 +650,18 @@ function drawTitle() {
     ctx.fillStyle = COLORS.BLACK;
     ctx.fillRect(0, 0, 320, 240);
 
-    // 标题
     ctx.fillStyle = COLORS.GREEN;
     ctx.font = '24px monospace';
     ctx.fillText('战略投放', 100, 80);
 
-    // 副标题
     ctx.fillStyle = COLORS.METAL_LIGHT;
     ctx.font = '12px monospace';
     ctx.fillText('第一视角机甲投放游戏', 90, 110);
 
-    // 开始提示
     ctx.fillStyle = '#ffffff';
     ctx.font = '14px monospace';
     ctx.fillText('点击开始', 125, 160);
 
-    // 闪烁效果
     const blink = Math.sin(Date.now() * 0.005) > 0;
     if (blink) {
         ctx.fillStyle = COLORS.GREEN;
