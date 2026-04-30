@@ -7,7 +7,8 @@ const GameState = {
     COUNTDOWN: 'countdown',
     DESCENT: 'descent',
     BATTLE: 'battle',
-    END: 'end'
+    END: 'end',
+    FAILED: 'failed'
 };
 
 let currentState = GameState.TITLE;
@@ -17,6 +18,8 @@ let descentPhase = 0;
 let descentTimer = 0;
 let chatBubble = '';
 let chatTimer = 0;
+let timeLimit = 300; // 5秒 * 60fps
+let timerActive = false;
 
 // 拉杆和按钮定义
 const controls = [
@@ -79,6 +82,13 @@ function handleClick(e) {
 
     if (currentState === GameState.TITLE) {
         currentState = GameState.COCKPIT_ACTIVATION;
+        activationSequence = 0;
+        timerActive = true;
+        timeLimit = 300;
+        // 重置控制组件
+        for (const ctrl of controls) {
+            ctrl.activated = false;
+        }
         return;
     }
 
@@ -88,6 +98,10 @@ function handleClick(e) {
 
     if (currentState === GameState.BATTLE) {
         currentState = GameState.END;
+    }
+
+    if (currentState === GameState.FAILED) {
+        currentState = GameState.TITLE;
     }
 }
 
@@ -150,6 +164,15 @@ function drawCockpit() {
     // 状态灯
     drawStatusLights();
 
+    // 计时器条
+    if (timerActive) {
+        drawTimerBar();
+    }
+
+    // 机械臂
+    drawLeftArm();
+    drawRightArm();
+
     // 拉杆和按钮
     drawControls();
 
@@ -209,6 +232,34 @@ function drawStatusLights() {
     }
 }
 
+// 绘制计时器条
+function drawTimerBar() {
+    const ctx = getContext();
+    const barWidth = 260;
+    const barHeight = 6;
+    const startX = 30;
+    const startY = 30;
+
+    // 背景
+    ctx.fillStyle = '#333';
+    ctx.fillRect(startX, startY, barWidth, barHeight);
+
+    // 剩余时间
+    const remaining = Math.max(0, timeLimit) / 300;
+    const color = remaining > 0.5 ? '#00ff00' : remaining > 0.25 ? '#ffff00' : '#ff0000';
+    ctx.fillStyle = color;
+    ctx.fillRect(startX, startY, barWidth * remaining, barHeight);
+
+    // 时间更新
+    if (timerActive && currentState === GameState.COCKPIT_ACTIVATION) {
+        timeLimit--;
+        if (timeLimit <= 0) {
+            currentState = GameState.FAILED;
+            timerActive = false;
+        }
+    }
+}
+
 // 绘制控制组件
 function drawControls() {
     for (const ctrl of controls) {
@@ -240,6 +291,62 @@ function drawChatBubble() {
     ctx.fillStyle = 'black';
     ctx.font = '12px monospace';
     ctx.fillText(chatBubble, 110, 80);
+}
+
+// 绘制左手盾牌
+function drawLeftArm() {
+    const ctx = getContext();
+    // 盾牌 - 左上角区域
+    const shieldX = 10;
+    const shieldY = 170;
+
+    // 盾牌背景
+    ctx.fillStyle = '#3a5a40';
+    ctx.fillRect(shieldX, shieldY, 50, 40);
+
+    // 盾牌边框
+    ctx.fillStyle = '#8b4513';
+    ctx.fillRect(shieldX, shieldY, 50, 4);
+    ctx.fillRect(shieldX, shieldY + 36, 50, 4);
+    ctx.fillRect(shieldX, shieldY, 4, 40);
+    ctx.fillRect(shieldX + 46, shieldY, 4, 40);
+
+    // 盾牌中心符号
+    ctx.fillStyle = '#daa520';
+    ctx.fillRect(shieldX + 20, shieldY + 12, 10, 16);
+
+    // 机械臂连接
+    ctx.fillStyle = COLORS.METAL;
+    ctx.fillRect(shieldX + 50, shieldY + 10, 30, 8);
+    ctx.fillRect(shieldX + 70, shieldY + 5, 8, 30);
+}
+
+// 绘制右手榴弹炮
+function drawRightArm() {
+    const ctx = getContext();
+    // 榴弹炮 - 右上角区域
+    const gunX = 260;
+    const gunY = 170;
+
+    // 炮管
+    ctx.fillStyle = '#4a4a4a';
+    ctx.fillRect(gunX - 40, gunY + 5, 45, 12);
+
+    // 炮管口
+    ctx.fillStyle = '#2d2d2d';
+    ctx.fillRect(gunX - 45, gunY + 3, 8, 16);
+
+    // 炮塔
+    ctx.fillStyle = '#5a5a5a';
+    ctx.fillRect(gunX, gunY + 8, 25, 20);
+
+    // 装弹口
+    ctx.fillStyle = '#8b4513';
+    ctx.fillRect(gunX + 5, gunY + 12, 8, 12);
+
+    // 机械臂连接
+    ctx.fillStyle = COLORS.METAL;
+    ctx.fillRect(gunX + 25, gunY + 12, 25, 8);
 }
 
 // 绘制下降场景
@@ -403,6 +510,25 @@ function drawEnd() {
     ctx.fillText('感谢游玩', 130, 150);
 }
 
+// 绘制失败画面
+function drawFailed() {
+    const ctx = getContext();
+    ctx.fillStyle = COLORS.BLACK;
+    ctx.fillRect(0, 0, 320, 240);
+
+    ctx.fillStyle = COLORS.RED;
+    ctx.font = '16px monospace';
+    ctx.fillText('激活超时', 120, 100);
+
+    ctx.fillStyle = '#ff6600';
+    ctx.font = '12px monospace';
+    ctx.fillText('机甲未能启动', 120, 130);
+
+    ctx.fillStyle = COLORS.METAL_LIGHT;
+    ctx.font = '12px monospace';
+    ctx.fillText('点击重试', 130, 170);
+}
+
 // 游戏主循环
 function gameLoop() {
     switch (currentState) {
@@ -420,6 +546,9 @@ function gameLoop() {
             break;
         case GameState.END:
             drawEnd();
+            break;
+        case GameState.FAILED:
+            drawFailed();
             break;
     }
 
