@@ -12,15 +12,478 @@
             justify-content: center;
             align-items: center;
             min-height: 100vh;
+            overflow: hidden;
+        }
+        .game-container {
+            position: relative;
+            width: 320px;
+            height: 240px;
         }
         canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
             image-rendering: pixelated;
             image-rendering: crisp-edges;
+        }
+        #bg-cockpit { z-index: 1; }
+        #scene-layer { z-index: 2; }
+        #ui-layer { z-index: 3; }
+        .scaled {
+            width: 960px;
+            height: 720px;
         }
     </style>
 </head>
 <body>
-    <canvas id="game"></canvas>
-    <script src="src/game.js"></script>
+    <div class="game-container">
+        <canvas id="bg-cockpit" width="320" height="240"></canvas>
+        <canvas id="scene-layer" width="320" height="240"></canvas>
+        <canvas id="ui-layer" width="320" height="240"></canvas>
+    </div>
+
+    <script>
+        // 游戏尺寸
+        const WIDTH = 320;
+        const HEIGHT = 240;
+        const SCALE = 3;
+
+        // Canvas 层
+        const bgCanvas = document.getElementById('bg-cockpit');
+        const sceneCanvas = document.getElementById('scene-layer');
+        const uiCanvas = document.getElementById('ui-layer');
+
+        const bgCtx = bgCanvas.getContext('2d');
+        const sceneCtx = sceneCanvas.getContext('2d');
+        const uiCtx = uiCanvas.getContext('2d');
+
+        // 禁用图像平滑
+        [bgCtx, sceneCtx, uiCtx].forEach(ctx => {
+            ctx.imageSmoothingEnabled = false;
+        });
+
+        // 图片加载
+        const images = {};
+        let loadedCount = 0;
+        const totalImages = 13;
+
+        const imagePaths = {
+            cockpit: 'generated-images/8_bit_pixel_art_mecha_cockpit__2026-04-30T17-25-26.png',
+            birds: [
+                'generated-images/8_bit_pixel_art_blue_sky_with__2026-04-30T17-25-47.png',
+                'generated-images/8_bit_pixel_art_blue_sky_with__2026-04-30T17-26-20.png',
+                'generated-images/8_bit_pixel_art_blue_sky_with__2026-04-30T17-26-52.png'
+            ],
+            plane: 'generated-images/8_bit_pixel_art_military_trans_2026-04-30T17-27-23.png',
+            helicopter: [
+                'generated-images/8_bit_pixel_art_military_helic_2026-04-30T17-28-01.png',
+                'generated-images/8_bit_pixel_art_military_helic_2026-04-30T17-28-34.png',
+                'generated-images/8_bit_pixel_art_military_helic_2026-04-30T17-29-09.png'
+            ],
+            street: [
+                'generated-images/8_bit_pixel_art_Japanese_stree_2026-04-30T17-29-38.png',
+                'generated-images/8_bit_pixel_art_Japanese_stree_2026-04-30T17-30-14.png',
+                'generated-images/8_bit_pixel_art_Japanese_stree_2026-04-30T17-30-47.png'
+            ]
+        };
+
+        function loadImage(path, name, index) {
+            const img = new Image();
+            img.onload = () => {
+                images[name + (index !== undefined ? '_' + index : '')] = img;
+                loadedCount++;
+                checkLoad();
+            };
+            img.onerror = () => {
+                loadedCount++;
+                checkLoad();
+            };
+            img.src = path;
+        }
+
+        function loadAllImages() {
+            loadImage(imagePaths.cockpit, 'cockpit');
+            imagePaths.birds.forEach((path, i) => loadImage(path, 'birds', i));
+            loadImage(imagePaths.plane, 'plane');
+            imagePaths.helicopter.forEach((path, i) => loadImage(path, 'helicopter', i));
+            imagePaths.street.forEach((path, i) => loadImage(path, 'street', i));
+        }
+
+        function checkLoad() {
+            console.log(`Loaded ${loadedCount}/${totalImages}`);
+        }
+
+        // 游戏状态
+        const GameState = {
+            TITLE: 'title',
+            COCKPIT_ACTIVATION: 'cockpit_activation',
+            DESCENT: 'descent',
+            DUST: 'dust',
+            BATTLE: 'battle',
+            END: 'end',
+            FAILED: 'failed'
+        };
+
+        let state = GameState.TITLE;
+        let activationSequence = 0;
+        let isPoweredOn = false;
+        let chatBubble = '';
+        let chatTimer = 0;
+        let timeLimit = 600;
+        let timerActive = false;
+        let altitude = 5000;
+        let descentPhase = 0;
+        let frameTimer = 0;
+        let currentFrame = 0;
+        let sceneOffset = 0;
+        let dustOpacity = 0;
+        let dustTimer = 0;
+
+        // 控制按钮
+        const controls = [
+            { x: 30, y: 180, type: 'lever', label: '引擎', activated: false },
+            { x: 90, y: 180, type: 'button', label: '防护', activated: false },
+            { x: 150, y: 180, type: 'button', label: '推进器', activated: false, isRed: true },
+            { x: 210, y: 180, type: 'button', label: '武器', activated: false, isRed: true, cover: true },
+            { x: 270, y: 180, type: 'button', label: '投放', activated: false }
+        ];
+
+        let mouseX = 0, mouseY = 0;
+
+        // 鼠标事件
+        bgCanvas.addEventListener('mousemove', (e) => {
+            const rect = bgCanvas.getBoundingClientRect();
+            mouseX = (e.clientX - rect.left) / SCALE;
+            mouseY = (e.clientY - rect.top) / SCALE;
+        });
+
+        bgCanvas.addEventListener('click', (e) => {
+            const rect = bgCanvas.getBoundingClientRect();
+            const x = (e.clientX - rect.left) / SCALE;
+            const y = (e.clientY - rect.top) / SCALE;
+            handleClick(x, y);
+        });
+
+        function handleClick(x, y) {
+            if (state === GameState.TITLE) {
+                state = GameState.COCKPIT_ACTIVATION;
+                activationSequence = 0;
+                timerActive = true;
+                timeLimit = 600;
+                isPoweredOn = false;
+                altitude = 5000;
+                chatBubble = '请按顺序点击';
+                chatTimer = 180;
+                controls.forEach(c => c.activated = false);
+                return;
+            }
+
+            if (state === GameState.COCKPIT_ACTIVATION) {
+                for (let i = 0; i < controls.length; i++) {
+                    const ctrl = controls[i];
+                    const dx = x - ctrl.x;
+                    const dy = y - ctrl.y;
+                    if (Math.sqrt(dx*dx + dy*dy) < 25 && !ctrl.activated && i === activationSequence) {
+                        ctrl.activated = true;
+                        activationSequence++;
+
+                        if (i === 0) isPoweredOn = true;
+
+                        if (activationSequence >= controls.length) {
+                            chatBubble = '战略投放！';
+                            chatTimer = 120;
+                            timerActive = false;
+                            setTimeout(() => {
+                                state = GameState.DESCENT;
+                                descentPhase = 0;
+                                frameTimer = 0;
+                                currentFrame = 0;
+                                sceneOffset = 0;
+                            }, 1500);
+                        }
+                        break;
+                    }
+                }
+            }
+
+            if (state === GameState.BATTLE) {
+                state = GameState.END;
+            }
+
+            if (state === GameState.FAILED || state === GameState.END) {
+                state = GameState.TITLE;
+            }
+        }
+
+        // 绘制驾驶舱背景
+        function drawCockpit() {
+            bgCtx.clearRect(0, 0, WIDTH, HEIGHT);
+
+            // 绘制驾驶舱图片
+            if (images.cockpit) {
+                bgCtx.drawImage(images.cockpit, 0, 0, WIDTH, HEIGHT);
+            } else {
+                bgCtx.fillStyle = '#1a1a2e';
+                bgCtx.fillRect(0, 0, WIDTH, HEIGHT);
+            }
+        }
+
+        // 绘制场景层
+        function drawScene() {
+            sceneCtx.clearRect(0, 0, WIDTH, HEIGHT);
+
+            if (state === GameState.DESCENT || state === GameState.DUST || state === GameState.BATTLE) {
+                sceneCtx.save();
+
+                // 场景裁剪 - 只在窗口区域显示
+                sceneCtx.beginPath();
+                sceneCtx.rect(80, 35, 160, 120);
+                sceneCtx.clip();
+
+                if (state === GameState.DESCENT) {
+                    if (descentPhase === 0) {
+                        // 小鸟蓝天阶段
+                        const birdImg = images['birds_' + currentFrame];
+                        if (birdImg) {
+                            // 图片向上移动形成下降感
+                            const imgHeight = 512;
+                            const imgWidth = 1024;
+                            const drawY = 35 - sceneOffset;
+                            sceneCtx.drawImage(birdImg, 80, drawY, 160, 180, 80, 35, 160, 120);
+                        }
+                    } else if (descentPhase === 1) {
+                        // 战斗机阶段
+                        const planeImg = images.plane;
+                        if (planeImg) {
+                            const planeX = 80 - sceneOffset * 2;
+                            sceneCtx.drawImage(planeImg, planeX, 35, 160, 120, 80, 35, 160, 120);
+                        }
+                    } else if (descentPhase === 2) {
+                        // 直升机攻击阶段
+                        const heliImg = images['helicopter_' + currentFrame];
+                        if (heliImg) {
+                            sceneCtx.drawImage(heliImg, 80, 35 - sceneOffset * 0.5, 160, 120, 80, 35, 160, 120);
+                        }
+                    } else if (descentPhase >= 3) {
+                        // 街道场景
+                        const streetImg = images['street_' + currentFrame];
+                        if (streetImg) {
+                            sceneCtx.drawImage(streetImg, 80, 35 - sceneOffset * 0.3, 160, 120, 80, 35, 160, 120);
+                        }
+                    }
+                } else if (state === GameState.DUST) {
+                    // 沙尘效果
+                    sceneCtx.fillStyle = `rgba(160, 140, 100, ${dustOpacity})`;
+                    sceneCtx.fillRect(80, 35, 160, 120);
+                } else if (state === GameState.BATTLE) {
+                    // 战斗场景 - 显示街道
+                    const streetImg = images['street_' + currentFrame];
+                    if (streetImg) {
+                        sceneCtx.drawImage(streetImg, 80, 35, 160, 120, 80, 35, 160, 120);
+                    }
+                }
+
+                sceneCtx.restore();
+            }
+        }
+
+        // 绘制UI层
+        function drawUI() {
+            uiCtx.clearRect(0, 0, WIDTH, HEIGHT);
+
+            if (state === GameState.COCKPIT_ACTIVATION) {
+                // 状态灯
+                for (let i = 0; i < 5; i++) {
+                    uiCtx.fillStyle = i < activationSequence ? '#ff0000' : '#00ff00';
+                    uiCtx.fillRect(50 + i * 55, 12, 35, 15);
+                }
+
+                // 计时器
+                if (timerActive) {
+                    const remaining = Math.max(0, timeLimit) / 600;
+                    uiCtx.fillStyle = '#333';
+                    uiCtx.fillRect(30, 28, 260, 5);
+                    const color = remaining > 0.5 ? '#00ff00' : remaining > 0.25 ? '#ffff00' : '#ff0000';
+                    uiCtx.fillStyle = color;
+                    uiCtx.fillRect(30, 28, 260 * remaining, 5);
+                }
+
+                // 控制按钮
+                for (let i = 0; i < controls.length; i++) {
+                    const ctrl = controls[i];
+                    const isHover = !ctrl.activated && Math.sqrt((mouseX - ctrl.x)**2 + (mouseY - ctrl.y)**2) < 25;
+                    const isNext = i === activationSequence;
+
+                    // 悬停效果
+                    if (isHover && !ctrl.activated) {
+                        uiCtx.fillStyle = 'rgba(255,255,0,0.3)';
+                        uiCtx.fillRect(ctrl.x - 15, ctrl.y - 15, 30, 30);
+                    }
+
+                    // 下一个闪烁提示
+                    if (isNext && !ctrl.activated) {
+                        const blink = Math.sin(Date.now() * 0.01) > 0;
+                        if (blink) {
+                            uiCtx.strokeStyle = '#ffff00';
+                            uiCtx.lineWidth = 2;
+                            uiCtx.strokeRect(ctrl.x - 15, ctrl.y - 15, 30, 30);
+                        }
+                    }
+
+                    // 标签
+                    uiCtx.fillStyle = '#ffffff';
+                    uiCtx.font = '8px monospace';
+                    uiCtx.fillText(ctrl.label, ctrl.x - 10, ctrl.y + 25);
+                }
+
+                // 聊天气泡
+                if (chatTimer > 0) {
+                    uiCtx.fillStyle = 'rgba(255,255,255,0.9)';
+                    uiCtx.fillRect(80, 50, 160, 35);
+                    uiCtx.strokeStyle = '#333';
+                    uiCtx.lineWidth = 2;
+                    uiCtx.strokeRect(80, 50, 160, 35);
+                    uiCtx.fillStyle = '#000';
+                    uiCtx.font = '12px monospace';
+                    uiCtx.fillText(chatBubble, 95, 70);
+                    chatTimer--;
+                }
+            }
+
+            if (state === GameState.DESCENT) {
+                // 高度指示器
+                uiCtx.fillStyle = 'rgba(0,0,0,0.5)';
+                uiCtx.fillRect(295, 50, 20, 140);
+                uiCtx.fillStyle = '#fff';
+                uiCtx.font = '8px monospace';
+                uiCtx.fillText('ALT', 297, 55);
+
+                const altPercent = Math.min(1, altitude / 5000);
+                uiCtx.fillStyle = '#333';
+                uiCtx.fillRect(298, 60, 14, 120);
+                const altColor = altitude > 3000 ? '#00ff00' : altitude > 1000 ? '#ffff00' : '#ff0000';
+                uiCtx.fillStyle = altColor;
+                uiCtx.fillRect(298, 60, 14, 120 * altPercent);
+                uiCtx.fillText(Math.floor(altitude) + 'm', 292, 200);
+            }
+
+            if (state === GameState.TITLE) {
+                uiCtx.fillStyle = '#000';
+                uiCtx.fillRect(0, 0, WIDTH, HEIGHT);
+                uiCtx.fillStyle = '#00ff00';
+                uiCtx.font = '24px monospace';
+                uiCtx.fillText('战略投放', 100, 80);
+                uiCtx.fillStyle = '#718096';
+                uiCtx.font = '12px monospace';
+                uiCtx.fillText('点击开始', 125, 160);
+            }
+
+            if (state === GameState.BATTLE) {
+                if (chatTimer > 0) {
+                    uiCtx.fillStyle = 'rgba(255,255,255,0.9)';
+                    uiCtx.fillRect(80, 50, 160, 35);
+                    uiCtx.strokeStyle = '#333';
+                    uiCtx.lineWidth = 2;
+                    uiCtx.strokeRect(80, 50, 160, 35);
+                    uiCtx.fillStyle = '#000';
+                    uiCtx.font = '12px monospace';
+                    uiCtx.fillText(chatBubble, 95, 70);
+                    chatTimer--;
+                }
+            }
+
+            if (state === GameState.END) {
+                uiCtx.fillStyle = '#000';
+                uiCtx.fillRect(0, 0, WIDTH, HEIGHT);
+                uiCtx.fillStyle = '#ff0000';
+                uiCtx.font = '20px monospace';
+                uiCtx.fillText('任务完成', 110, 100);
+                uiCtx.fillStyle = '#718096';
+                uiCtx.font = '12px monospace';
+                uiCtx.fillText('点击返回', 130, 140);
+            }
+
+            if (state === GameState.FAILED) {
+                uiCtx.fillStyle = '#000';
+                uiCtx.fillRect(0, 0, WIDTH, HEIGHT);
+                uiCtx.fillStyle = '#ff0000';
+                uiCtx.font = '18px monospace';
+                uiCtx.fillText('激活超时', 115, 95);
+                uiCtx.fillStyle = '#ff6600';
+                uiCtx.font = '12px monospace';
+                uiCtx.fillText('机甲未能启动', 110, 125);
+                uiCtx.fillStyle = '#718096';
+                uiCtx.fillText('点击重试', 130, 165);
+            }
+        }
+
+        // 游戏循环
+        function gameLoop() {
+            // 更新
+            if (state === GameState.COCKPIT_ACTIVATION && timerActive) {
+                timeLimit--;
+                if (timeLimit <= 0) {
+                    state = GameState.FAILED;
+                    timerActive = false;
+                }
+            }
+
+            if (state === GameState.DESCENT) {
+                // 帧动画
+                frameTimer++;
+                if (frameTimer >= 20) {
+                    frameTimer = 0;
+                    currentFrame = (currentFrame + 1) % 3;
+                }
+
+                // 场景移动
+                sceneOffset += 2;
+                altitude = Math.max(0, altitude - 15);
+
+                // 阶段切换
+                if (descentPhase === 0 && altitude < 3500) {
+                    descentPhase = 1;
+                    sceneOffset = 0;
+                } else if (descentPhase === 1 && altitude < 1500) {
+                    descentPhase = 2;
+                    sceneOffset = 0;
+                } else if (descentPhase === 2 && altitude < 300) {
+                    descentPhase = 3;
+                    sceneOffset = 0;
+                }
+
+                if (altitude <= 0) {
+                    state = GameState.DUST;
+                    dustOpacity = 0;
+                    dustTimer = 0;
+                }
+            }
+
+            if (state === GameState.DUST) {
+                dustTimer++;
+                dustOpacity = Math.min(1, dustOpacity + 0.015);
+
+                if (dustTimer > 180) {
+                    dustOpacity -= 0.025;
+                    if (dustOpacity <= 0) {
+                        state = GameState.BATTLE;
+                        chatBubble = '开始歼灭';
+                        chatTimer = 150;
+                    }
+                }
+            }
+
+            // 绘制
+            drawCockpit();
+            drawScene();
+            drawUI();
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // 启动
+        loadAllImages();
+        gameLoop();
+    </script>
 </body>
 </html>
