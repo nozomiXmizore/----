@@ -15,6 +15,10 @@ function init() {
     ctx.imageSmoothingEnabled = false;
 }
 
+function getContext() {
+    return ctx;
+}
+
 // 颜色调色板
 const COLORS = {
     BLACK: '#1a1a2e',
