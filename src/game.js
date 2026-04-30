@@ -43,30 +43,32 @@ const COLORS = {
 const images = {};
 let imagesLoaded = 0;
 const totalImages = 5;
+let imagesChecked = false;
 
-function loadImages() {
-    const imageConfigs = [
-        { name: 'plane', src: 'generated-images/pixel_art_plane_sprite__8_bit__2026-04-30T15-36-55.png' },
-        { name: 'helicopter', src: 'generated-images/pixel_art_helicopter__8_bit_mi_2026-04-30T15-37-37.png' },
-        { name: 'torii', src: 'generated-images/pixel_art_torii_gate_red_shrin_2026-04-30T15-36-43.png' },
-        { name: 'cloud', src: 'generated-images/pixel_art_fluffy_cloud__8_bit__2026-04-30T15-37-39.png' },
-        { name: 'bird', src: 'generated-images/pixel_art_tiny_bird_8_bit_2026-04-30T15-39-45.png' }
+function checkImages() {
+    // 检查图片是否加载成功
+    const imageList = [
+        { name: 'plane', path: 'generated-images/pixel_art_plane_sprite__8_bit__2026-04-30T15-36-55.png' },
+        { name: 'helicopter', path: 'generated-images/pixel_art_helicopter__8_bit_mi_2026-04-30T15-37-37.png' },
+        { name: 'torii', path: 'generated-images/pixel_art_torii_gate_red_shrin_2026-04-30T15-36-43.png' },
+        { name: 'cloud', path: 'generated-images/pixel_art_fluffy_cloud__8_bit__2026-04-30T15-37-39.png' },
+        { name: 'bird', path: 'generated-images/pixel_art_tiny_bird_8_bit_2026-04-30T15-39-45.png' }
     ];
 
-    imageConfigs.forEach(config => {
+    imageList.forEach(item => {
         const img = new Image();
         img.onload = () => {
+            images[item.name] = img;
             imagesLoaded++;
         };
         img.onerror = () => {
             imagesLoaded++;
         };
-        img.src = config.src;
-        images[config.name] = img;
+        img.src = item.path;
     });
 }
 
-function drawImage(name, x, y, w, h) {
+function drawImagePixel(name, x, y, w, h) {
     const img = images[name];
     if (img && img.complete && img.naturalWidth > 0) {
         ctx.drawImage(img, x, y, w, h);
@@ -118,7 +120,7 @@ let timerActive = false;
 let descentOffset = 0;
 let dustOpacity = 0;
 let worldY = 0;
-let altitude = 5000; // 高度（米）
+let altitude = 5000;
 
 // 5个控制按钮定义
 const controls = [
@@ -218,6 +220,7 @@ function checkControlClick(x, y) {
                     descentTimer = 0;
                     descentOffset = 0;
                     worldY = 0;
+                    altitude = 5000;
                 }, 1500);
             }
             break;
@@ -239,7 +242,7 @@ function drawCockpit() {
     }
     ctx.fillRect(80, 40, 160, 120);
 
-    // 窗外元素 - 世界坐标向上移动
+    // 窗外元素
     drawOutsideWorld();
 
     // 顶部金属框架
@@ -291,19 +294,22 @@ function drawCockpit() {
 }
 
 function drawOutsideWorld() {
-    // 云朵 - 世界坐标连续向上移动
+    // 云朵
     for (const cloud of clouds) {
         const screenY = 130 - (cloud.worldY - worldY) * 0.4;
         if (screenY > -60 && screenY < 160) {
             const cx = cloud.x;
             const size = cloud.size;
             ctx.fillStyle = isScreenBright ? '#ffffff' : '#4a5568';
-            ctx.fillRect(cx - size/2, screenY, size, size * 0.6);
-            ctx.fillRect(cx - size/3, screenY - size/4, size * 0.7, size/3);
-            ctx.fillRect(cx - size/4, screenY + size/4, size * 0.5, size/4);
+
+            // 尝试用图片
+            if (!drawImagePixel('cloud', cx - size/2, screenY - size/3, size, size * 0.8)) {
+                ctx.fillRect(cx - size/2, screenY, size, size * 0.6);
+                ctx.fillRect(cx - size/3, screenY - size/4, size * 0.7, size/3);
+                ctx.fillRect(cx - size/4, screenY + size/4, size * 0.5, size/4);
+            }
         }
         cloud.worldY += cloud.speed;
-        // 云朵移出屏幕后重置到下方
         if (cloud.worldY - worldY > 350) {
             cloud.worldY = worldY - 50;
         }
@@ -437,7 +443,7 @@ function drawChatBubble() {
 function drawDescentScene() {
     const ctx = getContext();
 
-    // 天空渐变 - 根据下降阶段变化
+    // 天空渐变
     const skyGradient = ctx.createLinearGradient(0, 0, 0, 240);
     if (descentPhase === 0) {
         skyGradient.addColorStop(0, '#1a3a6e');
@@ -452,7 +458,7 @@ function drawDescentScene() {
     ctx.fillStyle = skyGradient;
     ctx.fillRect(0, 0, 320, 240);
 
-    // 风线 - 只有2-3条，简化为稀疏
+    // 风线
     ctx.strokeStyle = 'rgba(255,255,255,0.3)';
     ctx.lineWidth = 2;
     for (let i = 0; i < 3; i++) {
@@ -464,25 +470,31 @@ function drawDescentScene() {
         ctx.stroke();
     }
 
-    // 下降场景元素
     drawDescentElements();
-
-    // 高度指示器
     drawAltitudeIndicator();
 
     descentOffset += 2;
     worldY += 4;
-    altitude -= 15; // 高度下降
+    altitude = Math.max(0, altitude - 15);
     descentTimer++;
 
-    if (descentTimer > 350 && descentPhase < 3) {
-        descentPhase++;
+    // 阶段切换逻辑 - 限制阶段数，到达地面时强制进入下一阶段
+    if (descentPhase === 0 && altitude < 3500) {
+        descentPhase = 1;
+        descentTimer = 0;
+    } else if (descentPhase === 1 && altitude < 1500) {
+        descentPhase = 2;
+        descentTimer = 0;
+    } else if (descentPhase === 2 && altitude < 300) {
+        descentPhase = 3;
         descentTimer = 0;
     }
 
-    if (descentPhase >= 3 && descentTimer > 250) {
+    // 到达地面
+    if (altitude <= 0 && currentState === GameState.DESCENT) {
         currentState = GameState.DUST;
         dustOpacity = 0;
+        descentTimer = 0;
     }
 }
 
@@ -495,8 +507,7 @@ function drawDescentElements() {
     const planeX = 40 + Math.sin(worldY * 0.03) * 60;
 
     if (planeScreenY > -100 && planeScreenY < 280) {
-        // 使用图片或绘制
-        if (!drawImage('plane', planeX, planeScreenY, 90, 30)) {
+        if (!drawImagePixel('plane', planeX, planeScreenY, 90, 30)) {
             ctx.fillStyle = '#4a5568';
             ctx.fillRect(planeX, planeScreenY, 90, 25);
             ctx.fillRect(planeX + 80, planeScreenY + 5, 20, 15);
@@ -506,20 +517,20 @@ function drawDescentElements() {
         }
     }
 
-    // 直升机 - 攻击场景
+    // 直升机
     const heliWorldY = 1000 - worldY * 4;
     const heliScreenY = heliWorldY;
     const heliX = 150 + Math.sin(worldY * 0.05) * 80;
 
     if (heliScreenY > -80 && heliScreenY < 280) {
-        if (!drawImage('helicopter', heliX, heliScreenY, 70, 30)) {
+        if (!drawImagePixel('helicopter', heliX, heliScreenY, 70, 30)) {
             ctx.fillStyle = '#3d5c3d';
             ctx.fillRect(heliX, heliScreenY, 55, 22);
             ctx.fillRect(heliX + 55, heliScreenY - 5, 30, 8);
         }
     }
 
-    // 建筑群 - 连续向上移动后移出屏幕
+    // 建筑群
     const buildingData = [
         { x: 200, worldY: 400, w: 100, h: 130 },
         { x: 30, worldY: 550, w: 85, h: 100 },
@@ -532,7 +543,6 @@ function drawDescentElements() {
         if (screenY > -150 && screenY < 280) {
             ctx.fillStyle = COLORS.BUILDING;
             ctx.fillRect(b.x, screenY, b.w, b.h);
-            // 窗户
             ctx.fillStyle = '#ffff00';
             for (let wy = 15; wy < b.h - 15; wy += 18) {
                 for (let wx = 12; wx < b.w - 18; wx += 20) {
@@ -541,7 +551,6 @@ function drawDescentElements() {
                     }
                 }
             }
-            // 炸毁效果
             if (b.worldY > 500) {
                 ctx.fillStyle = COLORS.BUILDING_DAMAGED;
                 ctx.fillRect(b.x + 15, screenY + 30, b.w * 0.5, b.h * 0.4);
@@ -555,14 +564,12 @@ function drawDescentElements() {
         }
     }
 
-    // 鸟居 - 世界坐标移动，会移出屏幕
+    // 鸟居
     const toriiWorldY = 700 - worldY * 2;
-    const toriiScreenY = 100 - (toriiWorldY - worldY) * 0.5;
+    const toriiScreenY = toriiWorldY;
 
     if (toriiScreenY > -100 && toriiScreenY < 200) {
-        // 尝试使用图片
-        if (!drawImage('torii', 130, toriiScreenY, 60, 80)) {
-            // 像素绘制鸟居
+        if (!drawImagePixel('torii', 130, toriiScreenY, 60, 80)) {
             ctx.fillStyle = COLORS.TORII;
             ctx.fillRect(140, toriiScreenY, 8, 90);
             ctx.fillRect(192, toriiScreenY, 8, 90);
@@ -571,9 +578,9 @@ function drawDescentElements() {
         }
     }
 
-    // 靖国神社 - 远景背景
+    // 靖国神社
     const shrineWorldY = 850 - worldY * 1.5;
-    const shrineScreenY = 40 - (shrineWorldY - worldY * 1.5) * 0.3;
+    const shrineScreenY = shrineWorldY;
 
     if (shrineScreenY > -50 && shrineScreenY < 120) {
         ctx.fillStyle = '#6b4423';
@@ -586,7 +593,6 @@ function drawDescentElements() {
 function drawAltitudeIndicator() {
     const ctx = getContext();
 
-    // 右侧高度指示器
     ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
     ctx.fillRect(295, 50, 20, 140);
 
@@ -594,7 +600,6 @@ function drawAltitudeIndicator() {
     ctx.font = '8px monospace';
     ctx.fillText('ALT', 297, 55);
 
-    // 高度条
     const altPercent = Math.max(0, Math.min(1, altitude / 5000));
     ctx.fillStyle = '#333';
     ctx.fillRect(298, 60, 14, 120);
@@ -603,7 +608,6 @@ function drawAltitudeIndicator() {
     ctx.fillStyle = altColor;
     ctx.fillRect(298, 60, 14, 120 * altPercent);
 
-    // 高度数字
     ctx.fillStyle = '#ffffff';
     ctx.font = '8px monospace';
     ctx.fillText(Math.floor(altitude) + 'm', 292, 200);
@@ -614,11 +618,9 @@ function drawDust() {
 
     dustOpacity = Math.min(1, dustOpacity + 0.012);
 
-    // 沙尘天空
     ctx.fillStyle = '#a89060';
     ctx.fillRect(0, 0, 320, 240);
 
-    // 扬尘粒子
     for (let i = 0; i < 60; i++) {
         const x = (i * 47 + descentTimer * 4) % 340 - 10;
         const y = (i * 31 + descentTimer * 3) % 250;
@@ -627,7 +629,6 @@ function drawDust() {
         ctx.fillRect(x, y, size, size);
     }
 
-    // 2-3条横向风沙线
     ctx.strokeStyle = `rgba(200, 180, 140, ${dustOpacity * 0.5})`;
     ctx.lineWidth = 3;
     for (let i = 0; i < 3; i++) {
@@ -649,7 +650,6 @@ function drawDust() {
         }
     }
 
-    // 在沙尘下逐渐显示街道
     if (dustOpacity < 0.5) {
         const fadeIn = 1 - dustOpacity / 0.5;
         ctx.globalAlpha = fadeIn;
@@ -661,18 +661,15 @@ function drawDust() {
 function drawStreet() {
     const ctx = getContext();
 
-    // 地面
     ctx.fillStyle = '#3a3a3a';
     ctx.fillRect(0, 195, 320, 45);
 
-    // 街道线
     ctx.fillStyle = '#ffff00';
     for (let i = 0; i < 6; i++) {
         const lineY = 205 + (worldY * 3 + i * 18) % 25;
         ctx.fillRect(155, lineY, 10, 12);
     }
 
-    // 日式建筑
     ctx.fillStyle = COLORS.BUILDING;
     ctx.fillRect(10, 125, 80, 75);
     ctx.fillRect(20, 105, 30, 25);
@@ -680,7 +677,6 @@ function drawStreet() {
     ctx.fillRect(230, 115, 85, 85);
     ctx.fillRect(255, 90, 35, 30);
 
-    // 鸟居
     const toriiY = 55;
     ctx.fillStyle = COLORS.TORII;
     ctx.fillRect(140, toriiY, 8, 95);
@@ -688,13 +684,11 @@ function drawStreet() {
     ctx.fillRect(130, toriiY - 12, 78, 12);
     ctx.fillRect(126, toriiY - 20, 86, 8);
 
-    // 靖国神社
     ctx.fillStyle = '#6b4423';
     ctx.fillRect(60, 30, 70, 40);
     ctx.fillStyle = '#8b5a2b';
     ctx.fillRect(78, 18, 35, 18);
 
-    // 火焰
     for (let i = 0; i < 15; i++) {
         const fx = 20 + i * 22;
         const fy = 155 + Math.sin(worldY * 0.15 + i) * 12;
@@ -704,7 +698,6 @@ function drawStreet() {
         ctx.fillRect(fx + 1, fy + 3, 4, 10);
     }
 
-    // 炸坑
     ctx.fillStyle = '#1a1a1a';
     ctx.fillRect(65, 205, 28, 9);
     ctx.fillRect(175, 210, 20, 7);
@@ -798,7 +791,7 @@ function gameLoop() {
 
 function startGame() {
     init();
-    loadImages();
+    checkImages();
     canvas = document.getElementById('game');
     canvas.addEventListener('click', handleClick);
     canvas.addEventListener('mousemove', handleMouseMove);
